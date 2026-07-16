@@ -1,0 +1,16 @@
+[Unit]
+Description=linux-server log and chat api
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/linux-server
+ExecStart=/usr/bin/java -jar /opt/linux-server/linux-server-0.0.1-SNAPSHOT.jar
+Restart=always
+RestartSec=5
+Environment=SPRING_PROFILES_ACTIVE=prod
+EnvironmentFile=/etc/linux-server/linux-server.env
+
+[Install]
+WantedBy=multi-user.target

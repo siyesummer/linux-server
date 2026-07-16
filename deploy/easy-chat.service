@@ -1,0 +1,17 @@
+[Unit]
+Description=easy-chat socket service
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/easy-chat
+ExecStart=/home/ubuntu/.nvm/versions/node/v20.0.0/bin/node server.js
+Restart=always
+RestartSec=5
+Environment=NODE_ENV=production
+StandardOutput=append:/var/log/siye/socket.log
+StandardError=append:/var/log/siye/socket-error.log
+
+[Install]
+WantedBy=multi-user.target

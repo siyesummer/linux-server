@@ -1,0 +1,17 @@
+[Unit]
+Description=music-api
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/music-api/NeteaseCloudMusicApi-4.13.8
+ExecStart=/home/ubuntu/.nvm/versions/node/v20.0.0/bin/node app.js
+Restart=always
+RestartSec=5
+Environment=NODE_ENV=production
+StandardOutput=append:/var/log/siye/music-api.log
+StandardError=append:/var/log/siye/music-api-error.log
+
+[Install]
+WantedBy=multi-user.target

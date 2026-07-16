@@ -1,0 +1,164 @@
+package com.siyesummer.linuxserver.service;
+
+import com.siyesummer.linuxserver.config.ChatStorageProperties;
+import com.siyesummer.linuxserver.config.LogQueryProperties;
+import com.siyesummer.linuxserver.dto.LogQueryRequest;
+import com.siyesummer.linuxserver.dto.LogQueryResponse;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class LogQueryServiceTest {
+
+    @TempDir
+    Path tempDir;
+
+    @Test
+    void shouldFilterByServiceLevelAndKeyword() throws IOException {
+        Path musicLog = tempDir.resolve("music-api.log");
+        Path socketLog = tempDir.resolve("socket.log");
+
+        Files.writeString(musicLog, String.join(System.lineSeparator(),
+                "[2026-07-09 18:00:00] INFO music-api ready",
+                "[2026-07-09 18:01:00] ERROR music-api failed to fetch playlist",
+                "[2026-07-09 18:02:00] WARN music-api retrying"));
+        Files.writeString(socketLog, String.join(System.lineSeparator(),
+                "[2026-07-09 18:00:30] INFO socket connected",
+                "[2026-07-09 18:01:30] ERROR socket room broadcast failed"));
+
+        LogQueryService service = new LogQueryService(buildProperties(musicLog, socketLog), null, null);
+
+        LogQueryRequest request = new LogQueryRequest();
+        request.setService("music-api");
+        request.setLevel("ERROR");
+        request.setKeyword("playlist");
+        request.setPage(1);
+        request.setPageSize(10);
+
+        LogQueryResponse response = service.query(request);
+
+        assertEquals("music-api", response.service());
+        assertEquals(1, response.total());
+        assertEquals(1, response.page());
+        assertEquals(10, response.pageSize());
+        assertFalse(response.truncated());
+        assertEquals(1, response.records().size());
+        assertEquals("ERROR", response.records().getFirst().level());
+        assertTrue(response.records().getFirst().content().contains("playlist"));
+    }
+
+    @Test
+    void shouldMergeAllServicesAndRespectPagination() throws IOException {
+        Path musicLog = tempDir.resolve("music-api.log");
+        Path socketLog = tempDir.resolve("socket.log");
+
+        Files.writeString(musicLog, String.join(System.lineSeparator(),
+                "[2026-07-09 18:00:00] INFO music-api ready",
+                "[2026-07-09 18:02:00] ERROR music-api failed"));
+        Files.writeString(socketLog, String.join(System.lineSeparator(),
+                "[2026-07-09 18:01:00] WARN socket reconnecting",
+                "[2026-07-09 18:03:00] ERROR socket disconnected"));
+
+        LogQueryService service = new LogQueryService(buildProperties(musicLog, socketLog), null, null);
+
+        LogQueryRequest request = new LogQueryRequest();
+        request.setService("all");
+        request.setPage(2);
+        request.setPageSize(2);
+
+        LogQueryResponse response = service.query(request);
+
+        assertEquals("all", response.service());
+        assertEquals(4, response.total());
+        assertEquals(2, response.page());
+        assertEquals(2, response.pageSize());
+        assertFalse(response.truncated());
+        assertEquals(2, response.records().size());
+        assertTrue(response.records().getFirst().timestamp().contains("18:01:00"));
+        assertTrue(response.records().get(1).timestamp().contains("18:00:00"));
+    }
+
+    @Test
+    void shouldQueryChatHistoryFromDatabase() throws Exception {
+        Path musicLog = tempDir.resolve("music-api.log");
+        Path socketLog = tempDir.resolve("socket.log");
+        Files.writeString(musicLog, "");
+        Files.writeString(socketLog, "");
+
+        DriverManagerDataSource dataSource = new DriverManagerDataSource();
+        dataSource.setDriverClassName("org.h2.Driver");
+        dataSource.setUrl("jdbc:h2:mem:log_query_chat_" + System.nanoTime() + ";MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE");
+        try (Connection connection = dataSource.getConnection()) {
+            ScriptUtils.executeSqlScript(connection, new ClassPathResource("schema.sql"));
+        }
+        JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
+        jdbcTemplate.update("""
+                        INSERT INTO chat_message (room_code, message_id, sender_id, user_name, content, send_time, type, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                "public-room", "msg-1", "sender-1", "夏天", "第一条聊天记录", "2026-07-10 16:40:00", "USER", "2026-07-10 16:40:00");
+        jdbcTemplate.update("""
+                        INSERT INTO chat_message (room_code, message_id, sender_id, user_name, content, send_time, type, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                "public-room", "msg-2", "sender-2", "小夏", "第二条聊天记录", "2026-07-10 16:41:00", "USER", "2026-07-10 16:41:00");
+
+        ChatStorageProperties chatStorageProperties = new ChatStorageProperties();
+        chatStorageProperties.setDefaultRoomCode("public-room");
+
+        LogQueryService service = new LogQueryService(
+                buildProperties(musicLog, socketLog),
+                jdbcTemplate,
+                chatStorageProperties
+        );
+
+        LogQueryRequest request = new LogQueryRequest();
+        request.setService("chat-history");
+        request.setKeyword("第二条");
+        request.setPage(1);
+        request.setPageSize(10);
+
+        LogQueryResponse response = service.query(request);
+
+        assertEquals("chat-history", response.service());
+        assertEquals(1, response.total());
+        assertEquals("INFO", response.records().getFirst().level());
+        assertTrue(response.records().getFirst().source().contains("easy-chat-history"));
+        assertTrue(response.records().getFirst().content().contains("第二条聊天记录"));
+    }
+
+    private LogQueryProperties buildProperties(Path musicLog, Path socketLog) {
+        LogQueryProperties properties = new LogQueryProperties();
+        properties.setMaxLimit(500);
+        properties.setScanMultiplier(5);
+
+        LogQueryProperties.ServiceProperties musicService = new LogQueryProperties.ServiceProperties();
+        musicService.setDisplayName("music-api");
+        musicService.setFiles(List.of(musicLog.toString()));
+
+        LogQueryProperties.ServiceProperties socketService = new LogQueryProperties.ServiceProperties();
+        socketService.setDisplayName("socket");
+        socketService.setFiles(List.of(socketLog.toString()));
+
+        Map<String, LogQueryProperties.ServiceProperties> services = new LinkedHashMap<>();
+        services.put("music-api", musicService);
+        services.put("socket", socketService);
+        properties.setServices(services);
+        return properties;
+    }
+}
