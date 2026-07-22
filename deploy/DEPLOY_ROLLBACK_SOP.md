@@ -1,4 +1,6 @@
-# 106.52.222.106 部署与回滚 SOP
+# Linux 服务器部署与回滚 SOP
+
+本文中的 `203.0.113.10` 是 RFC 5737 文档专用地址，用于代称腾讯云服务器，不是真实公网 IP。
 
 ## 一、目标
 
@@ -21,7 +23,7 @@
 涉及聊天 IP 识别时，先执行一次数据库迁移，再替换 JAR：
 
 ```powershell
-scp "E:\本地项目\java-project\linux-server\deploy\mysql-chat-client-ip-migration.sql" ubuntu@106.52.222.106:/tmp/
+scp "E:\本地项目\java-project\linux-server\deploy\mysql-chat-client-ip-migration.sql" ubuntu@203.0.113.10:/tmp/
 ```
 
 ```bash
@@ -36,7 +38,7 @@ sudo mysql -e "USE siye_chat; SHOW COLUMNS FROM chat_message LIKE 'client_ip';"
 本地：
 
 ```powershell
-scp "E:\本地项目\java-project\linux-server\target\linux-server-0.0.1-SNAPSHOT.jar" ubuntu@106.52.222.106:/tmp/
+scp "E:\本地项目\java-project\linux-server\target\linux-server-0.0.1-SNAPSHOT.jar" ubuntu@203.0.113.10:/tmp/
 ```
 
 ### 2. 备份旧 jar
@@ -123,8 +125,8 @@ curl "http://127.0.0.1:8081/api/logs/query?service=all&page=1&pageSize=10"
 本地：
 
 ```powershell
-scp "E:\本地项目\java-project\linux-server\deploy\easy-chat-server.js" ubuntu@106.52.222.106:/tmp/
-scp "E:\本地项目\java-project\linux-server\deploy\easy-chat.service" ubuntu@106.52.222.106:/tmp/
+scp "E:\本地项目\java-project\linux-server\deploy\easy-chat-server.js" ubuntu@203.0.113.10:/tmp/
+scp "E:\本地项目\java-project\linux-server\deploy\easy-chat.service" ubuntu@203.0.113.10:/tmp/
 ```
 
 ### 2. 备份旧文件

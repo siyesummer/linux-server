@@ -69,7 +69,7 @@ scp `
   "E:\本地项目\java-project\linux-server\target\linux-server-0.0.1-SNAPSHOT.jar" `
   "E:\本地项目\java-project\linux-server\deploy\easy-chat-server.js" `
   "E:\本地项目\java-project\linux-server\deploy\easy-chat.service" `
-  ubuntu@106.52.222.106:/tmp/
+  ubuntu@203.0.113.10:/tmp/
 ```
 
 PowerShell 使用反引号续行；如果在传统 `cmd.exe` 中执行，应写成一行，不能使用反引号。

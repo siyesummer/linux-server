@@ -1,4 +1,6 @@
-﻿# 106.52.222.106 服务端落地步骤
+# Linux 服务端落地步骤
+
+本文中的 `203.0.113.10` 是 RFC 5737 文档专用地址，用于代称腾讯云服务器，不是真实公网 IP。
 
 当前登录用户：
 - `ubuntu`
@@ -216,5 +218,5 @@ curl "http://127.0.0.1:8081/api/logs/query?service=all&page=1&pageSize=10"
 公网直连自测：
 
 ```bash
-curl "http://106.52.222.106:8081/api/logs/query?service=all&page=1&pageSize=10"
+curl "http://203.0.113.10:8081/api/logs/query?service=all&page=1&pageSize=10"
 ```

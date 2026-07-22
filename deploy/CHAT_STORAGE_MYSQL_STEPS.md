@@ -140,7 +140,7 @@ sudo mysql
 先把本地 SQL 上传到服务器：
 
 ```powershell
-scp "E:\本地项目\java-project\linux-server\deploy\mysql-chat-storage.sql" ubuntu@106.52.222.106:/tmp/
+scp "E:\本地项目\java-project\linux-server\deploy\mysql-chat-storage.sql" ubuntu@203.0.113.10:/tmp/
 ```
 
 服务器执行：
@@ -169,7 +169,7 @@ sudo mysql -e "USE siye_chat; DESC chat_message;"
 如果 `siye_chat.chat_message` 已经存在，`CREATE TABLE IF NOT EXISTS` 不会自动增加新字段，必须先上传并执行：
 
 ```powershell
-scp "E:\本地项目\java-project\linux-server\deploy\mysql-chat-client-ip-migration.sql" ubuntu@106.52.222.106:/tmp/
+scp "E:\本地项目\java-project\linux-server\deploy\mysql-chat-client-ip-migration.sql" ubuntu@203.0.113.10:/tmp/
 ```
 
 服务器执行：
@@ -184,9 +184,9 @@ sudo mysql -e "USE siye_chat; SHOW COLUMNS FROM chat_message LIKE 'client_ip'; S
 ### 第 1 步：上传 jar 和 service 文件
 
 ```powershell
-scp "E:\本地项目\java-project\linux-server\target\linux-server-0.0.1-SNAPSHOT.jar" ubuntu@106.52.222.106:/tmp/
-scp "E:\本地项目\java-project\linux-server\deploy\linux-server.service" ubuntu@106.52.222.106:/tmp/
-scp "E:\本地项目\java-project\linux-server\deploy\linux-server.env.example" ubuntu@106.52.222.106:/tmp/
+scp "E:\本地项目\java-project\linux-server\target\linux-server-0.0.1-SNAPSHOT.jar" ubuntu@203.0.113.10:/tmp/
+scp "E:\本地项目\java-project\linux-server\deploy\linux-server.service" ubuntu@203.0.113.10:/tmp/
+scp "E:\本地项目\java-project\linux-server\deploy\linux-server.env.example" ubuntu@203.0.113.10:/tmp/
 ```
 
 ### 第 2 步：替换文件
@@ -245,8 +245,8 @@ journalctl -u linux-server -n 100 --no-pager
 ### 第 1 步：上传文件
 
 ```powershell
-scp "E:\本地项目\java-project\linux-server\deploy\easy-chat-server.js" ubuntu@106.52.222.106:/tmp/
-scp "E:\本地项目\java-project\linux-server\deploy\easy-chat.service" ubuntu@106.52.222.106:/tmp/
+scp "E:\本地项目\java-project\linux-server\deploy\easy-chat-server.js" ubuntu@203.0.113.10:/tmp/
+scp "E:\本地项目\java-project\linux-server\deploy\easy-chat.service" ubuntu@203.0.113.10:/tmp/
 ```
 
 ### 第 2 步：替换文件
@@ -328,7 +328,7 @@ tail -n 50 /var/log/siye/socket-error.log
 7. 浏览器 Network 中，同一条消息应同时出现 Socket `clientMsg` 事件和 `POST /api/chat/messages` 请求。
 8. 临时将组件改为 `<EasyChat :persist-messages="false" />` 后，实时聊天仍正常，但浏览器不再发起保存请求，数据库也不新增消息。
 
-前端使用 `packages/easy-chat/config/index.js` 中的 `CHAT_HISTORY_API_BASE_URL` 访问 Java 服务。测试阶段要确保该地址与当前使用的 `linux-server` 端口一致，例如 Docker 第二套演练为 `http://106.52.222.106:8084`，systemd 主链路为 `http://106.52.222.106:8081`。
+前端使用 `packages/easy-chat/config/index.js` 中的 `CHAT_HISTORY_API_BASE_URL` 访问 Java 服务。测试阶段要确保该地址与当前使用的 `linux-server` 端口一致，例如 Docker 第二套演练为 `http://203.0.113.10:8084`，systemd 主链路为 `http://203.0.113.10:8081`。
 
 ## 十一、后续扩展建议
 

@@ -74,7 +74,7 @@ C:\Users\siyesummer\tools\apache-maven-3.9.9\bin\mvn.cmd package -DskipTests
 本地执行：
 
 ```powershell
-scp "E:\本地项目\java-project\linux-server\target\linux-server-0.0.1-SNAPSHOT.jar" ubuntu@106.52.222.106:/tmp/
+scp "E:\本地项目\java-project\linux-server\target\linux-server-0.0.1-SNAPSHOT.jar" ubuntu@203.0.113.10:/tmp/
 ```
 
 ### 第 3 步：服务器替换 jar
@@ -122,7 +122,7 @@ curl "http://127.0.0.1:8081/api/logs/query?service=all&page=1&pageSize=10"
 
 本地日志页现在固定请求：
 
-- `http://106.52.222.106:8081/api/logs/query`
+- `http://203.0.113.10:8081/api/logs/query`
 
 打开：
 
