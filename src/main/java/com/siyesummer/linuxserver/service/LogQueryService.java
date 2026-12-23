@@ -43,12 +43,6 @@ public class LogQueryService {
     private static final Pattern LEVEL_PATTERN = Pattern.compile("\\b(TRACE|DEBUG|INFO|WARN|ERROR|FATAL)\\b",
             Pattern.CASE_INSENSITIVE);
 
-    // Only old, unmarked music-api INFO lines match. New public GET / records
-    // include metadata, while successful internal probes are no longer logged.
-    private static final Pattern LEGACY_MUSIC_PROBE = Pattern.compile(
-            "\\[\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}\\] "
-                    + "\\[INFO\\] \\[music-api\\] \\[http\\] GET / 200 \\d+ms");
-
     private final LogQueryProperties properties;
     private final JdbcTemplate jdbcTemplate;
     private final ChatStorageProperties chatStorageProperties;
@@ -214,7 +208,6 @@ public class LogQueryService {
         String normalizedLevel = StringUtils.hasText(level) ? level.trim().toUpperCase(Locale.ROOT) : null;
 
         List<MatchedLogLine> matchedLines = new ArrayList<>();
-        boolean filterProbes = "music-api".equals(target.serviceKey());
         long sequenceSeed = System.nanoTime();
 
         // One forward scan keeps physical line numbers without a second pass
@@ -224,7 +217,9 @@ public class LogQueryService {
             long currentLineNo = 0;
             while ((line = reader.readLine()) != null) {
                 currentLineNo++;
-                if (!StringUtils.hasText(line) || (filterProbes && LEGACY_MUSIC_PROBE.matcher(line).matches())) {
+                // Filter and redact before keyword matching, counts and pagination.
+                line = LogDisplayPolicy.visibleLine(target.serviceKey(), line);
+                if (!StringUtils.hasText(line)) {
                     continue;
                 }
 

@@ -29,6 +29,70 @@ class LogQueryServiceTest {
     Path tempDir;
 
     @Test
+    void shouldHideRoutineMusicEventsAndSearchOnlySanitizedFields() throws IOException {
+        Path music = tempDir.resolve("music-api.log");
+        String prefix = "[2026-12-23 18:31:36.290] [INFO] [music-api] ";
+        Files.writeString(music, String.join("\n",
+                prefix + "[bootstrap] initializing",
+                prefix + "[startup] service started",
+                prefix + "[http] OPTIONS /search 204 1ms",
+                prefix + "[http] GET /robots.txt 404 1ms",
+                prefix + "[http] HEAD /favicon.ico 304 1ms",
+                prefix + "[http] GET /sitemap.xml 404 1ms",
+                prefix + "[http] GET /qrlogin.html 200 2ms",
+                prefix + "[http] GET /audio_match_demo/afp.js.map 404 1ms",
+                prefix + "[http] GET /audio_match_demo/afp.js 200 1ms",
+                prefix + "[http] GET /config.json 404 1ms",
+                prefix + "[http] GET /config.json 200 1ms",
+                prefix + "[http] GET /unknown 404 1ms",
+                prefix + "[http] GET /robots.txt 500 2ms",
+                prefix + "[http] OPTIONS /search 403 3ms",
+                prefix + "[http] GET /search?keywords=privateValue 200 42ms",
+                prefix + "[http] POST /?key=privateValue 200 8ms",
+                prefix.replace("[INFO]", "[ERROR]") + "[bootstrap] failed",
+                prefix.replace("[INFO]", "[ERROR]") + "[legacy] [ERR] /?key=privateValue { body: {} }"));
+        LogQueryService service = new LogQueryService(buildProperties(music, tempDir.resolve("socket.log")));
+        LogQueryRequest request = new LogQueryRequest();
+        request.setService("music-api");
+        LogQueryResponse response = service.query(request);
+        assertEquals(9, response.total());
+        assertTrue(response.records().stream().anyMatch(record -> record.content().contains("/config.json 200")));
+        assertTrue(response.records().stream().noneMatch(record -> record.content().contains("privateValue")));
+        assertTrue(response.records().stream().anyMatch(record -> record.content().contains("/search?[redacted] 200 42ms")));
+        request.setService("all");
+        request.setKeyword("privateValue");
+        assertEquals(0, service.query(request).total());
+        request.setKeyword("bootstrap");
+        assertEquals(1, service.query(request).total());
+    }
+
+    @Test
+    void shouldKeepTransportErrorsAndTimeoutsWithoutRoutineSocketChatter() throws IOException {
+        Path socket = tempDir.resolve("socket.log");
+        String prefix = "[2026-12-23 18:31:36.290] [INFO] [socket] ";
+        String disconnect = prefix.replace("[INFO]", "[WARN]") +
+                "[disconnect] socket disconnected {\"socketId\":\"example\",\"reason\":\"%s\"}";
+        Files.writeString(socket, String.join("\n",
+                prefix + "[connect] socket.io client connected",
+                prefix + "[linkStart] received linkStart event",
+                prefix + "[clientMsg] received client message",
+                disconnect.formatted("transport close"),
+                disconnect.formatted("client namespace disconnect"),
+                disconnect.formatted("ping timeout"),
+                disconnect.formatted("transport error"),
+                prefix.replace("[INFO]", "[ERROR]") + "[socketError] error"));
+        LogQueryService service = new LogQueryService(buildProperties(tempDir.resolve("music-api.log"), socket));
+        LogQueryRequest request = new LogQueryRequest();
+        for (String key : List.of("socket", "all")) {
+            request.setService(key);
+            request.setLevel(null);
+            assertEquals(3, service.query(request).total());
+            request.setLevel("WARN");
+            assertEquals(2, service.query(request).total());
+        }
+    }
+
+    @Test
     void shouldExcludeLegacyMusicProbesBeforeCountingFilteringAndPaging() throws IOException {
         Path musicLog = tempDir.resolve("music-api.log");
         Path socketLog = tempDir.resolve("socket.log");
