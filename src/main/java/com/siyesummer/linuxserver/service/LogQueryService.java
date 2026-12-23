@@ -61,6 +61,10 @@ public class LogQueryService {
     }
 
     public LogQueryResponse query(LogQueryRequest request) {
+        return query(request, false);
+    }
+
+    public LogQueryResponse query(LogQueryRequest request, boolean showIp) {
         String serviceKey = normalizeService(request.getService());
         int actualPage = request.getPage() == null ? 1 : Math.max(request.getPage(), 1);
         int requestedPageSize = request.getPageSize() == null ? 10 : request.getPageSize();
@@ -70,9 +74,9 @@ public class LogQueryService {
         List<MatchedLogLine> matchedLines = new ArrayList<>();
 
         for (ServiceFileTarget target : targets) {
-            matchedLines.addAll(readMatchedLines(target, request.getKeyword(), request.getLevel()));
+            matchedLines.addAll(readMatchedLines(target, request.getKeyword(), request.getLevel(), showIp));
         }
-        matchedLines.addAll(readChatHistoryLines(serviceKey, request.getKeyword(), request.getLevel()));
+        matchedLines.addAll(readChatHistoryLines(serviceKey, request.getKeyword(), request.getLevel(), showIp));
 
         matchedLines.sort(Comparator
                 .comparing((MatchedLogLine line) -> parseSortableTime(line.timestamp()).orElse(LocalDateTime.MIN))
@@ -93,6 +97,7 @@ public class LogQueryService {
                 actualPage,
                 actualPageSize,
                 truncated,
+                showIp,
                 RESPONSE_TIME_FORMATTER.format(LocalDateTime.now()),
                 records
         );
@@ -131,7 +136,7 @@ public class LogQueryService {
         return StringUtils.hasText(value.getDisplayName()) ? value.getDisplayName() : key;
     }
 
-    private List<MatchedLogLine> readChatHistoryLines(String serviceKey, String keyword, String level) {
+    private List<MatchedLogLine> readChatHistoryLines(String serviceKey, String keyword, String level, boolean showIp) {
         if (jdbcTemplate == null || chatStorageProperties == null) {
             return List.of();
         }
@@ -192,13 +197,14 @@ public class LogQueryService {
         }
 
         return rows.stream()
-                .map(this::toChatHistoryLogLine)
+                .map(row -> toChatHistoryLogLine(row, showIp))
+                .filter(row -> normalizedKeyword == null || row.content().toLowerCase(Locale.ROOT).contains(normalizedKeyword))
                 .toList();
     }
 
     private List<MatchedLogLine> readMatchedLines(ServiceFileTarget target,
                                                   String keyword,
-                                                  String level) {
+                                                  String level, boolean showIp) {
         Path path = target.path();
         if (!Files.exists(path) || !Files.isRegularFile(path) || !Files.isReadable(path)) {
             return List.of();
@@ -223,6 +229,7 @@ public class LogQueryService {
                     continue;
                 }
 
+                if (!showIp) line = GuestLogView.hideAddresses(line);
                 String detectedLevel = detectLevel(line);
                 if (normalizedLevel != null && !normalizedLevel.equals(detectedLevel)) {
                     continue;
@@ -297,7 +304,7 @@ public class LogQueryService {
         );
     }
 
-    private MatchedLogLine toChatHistoryLogLine(ChatHistoryRow row) {
+    private MatchedLogLine toChatHistoryLogLine(ChatHistoryRow row, boolean showIp) {
         String userName = StringUtils.hasText(row.userName()) ? row.userName().trim() : "匿名用户";
         String senderId = StringUtils.hasText(row.senderId()) ? row.senderId().trim() : "-";
         String content = "[chat-history] "
@@ -315,8 +322,8 @@ public class LogQueryService {
                 CHAT_HISTORY_DISPLAY_NAME,
                 CHAT_HISTORY_SOURCE_FILE,
                 "INFO",
-                row.sendTime(),
-                content
+                showIp ? row.sendTime() : GuestLogView.hideAddresses(row.sendTime()),
+                showIp ? content : GuestLogView.hideAddresses(content)
         );
     }
 

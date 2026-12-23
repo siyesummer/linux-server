@@ -1,5 +1,22 @@
 # 日志查询页接入 easy-chat 历史消息部署步骤
 
+## 当前日志访问权限
+
+访客可查询音乐接口、搜索词、歌曲和用户 ID、来源站点、Socket 连接和聊天历史。请先确认这些内容适合公开。访客查询会在匹配、计数和分页前移除来源 IP。管理员可以查看和筛选完整 IP。来源站点和客户端由请求头推断，无法证实调用者身份。
+
+在服务器上备份当前 Compose 配置和环境文件，保留权限。只在服务端的 `.env` 中设置 `LOG_ADMIN_TOKEN`，用独立且难猜的可打印 ASCII 字符串。令牌不要求固定长度或十六进制。只在 `linux-server` 的 `environment` 下添加这一项，保留其他环境变量。
+
+```yaml
+      LOG_ADMIN_TOKEN: ${LOG_ADMIN_TOKEN:-}
+```
+
+先用 `sudo docker compose config --quiet` 检查配置，再更新查询服务。清空令牌后重新创建查询容器即可关闭 IP 查看权限，访客查询继续正常工作。不要把令牌放进网址、前端环境变量或构建参数。
+
+1. 先上线 linux-server。匿名 GET 和 POST 请求应返回 `data.ipVisible=false`，错误的 Authorization 请求头应返回 401，未配置令牌时带认证的请求返回 503。
+2. 更新 siye-world。页面使用 POST JSON 发送筛选条件。在 HTTPS 日志页点击「查看来源 IP」，输入令牌后，页面通过 `Authorization: Bearer <token>` 验证。确认 `data.ipVisible=true`，退出后重新验证访客结果。
+3. 最后分别更新 music-api、easy-chat。进行搜索和聊天连接，核对两种视图。新日志中 `via=edge` 采用受信任的网关设置的地址，`peer` 表示直连地址，`legacy` 表示旧版未经验证的转发来源。历史缺失字段无法补齐。
+4. 如需回滚，保留支持访问控制的日志查询版本。旧查询版本可能将磁盘里的完整 IP 公开。优先只回滚写入端，必要时先在入口关闭日志查询再回退查询端。
+
 ## 一、目标
 
 让现有日志查询页除了查：

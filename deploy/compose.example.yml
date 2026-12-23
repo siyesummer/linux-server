@@ -42,6 +42,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-siye_chat}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-siye_chat}
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD is required}
+      LOG_ADMIN_TOKEN: ${LOG_ADMIN_TOKEN:-}
       APP_CORS_ALLOWED_ORIGINS: ${LINUX_SERVER_CORS_ALLOW_ORIGINS:?LINUX_SERVER_CORS_ALLOW_ORIGINS is required}
       TZ: Asia/Shanghai
     ports:

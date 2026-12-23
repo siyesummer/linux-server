@@ -8,6 +8,7 @@ public record LogQueryResponse(
         int page,
         int pageSize,
         boolean truncated,
+        boolean ipVisible,
         String generatedAt,
         List<LogLineDto> records
 ) {

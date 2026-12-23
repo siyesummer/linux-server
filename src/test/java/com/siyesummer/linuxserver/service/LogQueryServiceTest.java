@@ -47,7 +47,7 @@ class LogQueryServiceTest {
                 prefix + "[http] GET /unknown 404 1ms",
                 prefix + "[http] GET /robots.txt 500 2ms",
                 prefix + "[http] OPTIONS /search 403 3ms",
-                prefix + "[http] GET /search?keywords=privateValue 200 42ms",
+                prefix + "[http] GET /search?cookie=privateValue 200 42ms",
                 prefix + "[http] POST /?key=privateValue 200 8ms",
                 prefix.replace("[INFO]", "[ERROR]") + "[bootstrap] failed",
                 prefix.replace("[INFO]", "[ERROR]") + "[legacy] [ERR] /?key=privateValue { body: {} }"));
@@ -64,6 +64,64 @@ class LogQueryServiceTest {
         assertEquals(0, service.query(request).total());
         request.setKeyword("bootstrap");
         assertEquals(1, service.query(request).total());
+    }
+
+    @Test
+    void adminCanFilterOldAndNewAccessDetailsWithoutRawCredentials() throws IOException {
+        Path music = tempDir.resolve("music-api.log");
+        Path socket = tempDir.resolve("socket.log");
+        String prefix = "[2026-12-23 18:31:36.290] [INFO] ";
+        Files.writeString(music, String.join("\n",
+                prefix + "[music-api] [http] GET /?keywords=%E6%99%B4%E5%A4%A9&limit=20&cookie=secret&key=secret 200 8ms",
+                prefix + "[music-api] [http] GET /login?keywords=secret&phone=secret&password=secret&id=%GG 403 3ms",
+                prefix + "[music-api] [http] GET /search 200 5ms {\"clientIp\":\"203.0.113.10\",\"params\":{\"keywords\":\"晴天\"}}"));
+        String connect = prefix + "[socket] [connect] socket.io client connected ";
+        Files.writeString(socket, String.join("\n",
+                connect + "{\"socketId\":\"secret\",\"clientIp\":\"203.0.113.10\",\"transport\":\"websocket\"}",
+                connect + "{\"via\":\"edge\",\"clientIp\":\"203.0.113.10\",\"site\":\"https://music.siyes.cn\"}"));
+        LogQueryService service = new LogQueryService(buildProperties(music, socket));
+        LogQueryRequest request = new LogQueryRequest();
+        request.setService("all");
+        request.setLevel("INFO");
+        request.setKeyword("secret");
+        assertEquals(0, service.query(request).total());
+        request.setKeyword("晴天");
+        assertEquals(2, service.query(request).total());
+        request.setKeyword("203.0.113.10");
+        assertEquals(3, service.query(request, true).total());
+        request.setService("socket");
+        assertEquals(2, service.query(request, true).total());
+        request.setKeyword("legacy");
+        assertEquals(1, service.query(request).total());
+    }
+
+    @Test
+    void guestCannotSearchHiddenAddressesInFileLogs() throws IOException {
+        Path music = tempDir.resolve("music-api.log");
+        Path socket = tempDir.resolve("socket.log");
+        String prefix = "[2026-12-23 18:31:36.290] [INFO] ";
+        Files.writeString(music, String.join("\n",
+                prefix + "[music-api] [http] GET /search 200 5ms {\"clientIp\":\"203.0.113.10\",\"params\":{\"keywords\":\"晴天\"}}",
+                "error from [2001:db8::abcd]:8080 and ::ffff:192.0.2.7"));
+        Files.writeString(socket, String.join("\n",
+                prefix + "[socket] [connect] socket.io client connected {\"clientIp\":\"2001:db8::88\",\"transport\":\"websocket\"}",
+                prefix + "[socket] [connect] socket.io client connected {\"clientIp\":\"unverified\",\"socketId\":\"secret\"}"));
+        var service = new LogQueryService(buildProperties(music, socket));
+        var request = new LogQueryRequest();
+        request.setService("all");
+        var guest = service.query(request);
+        assertFalse(guest.ipVisible());
+        assertEquals(4, guest.total());
+        assertTrue(guest.records().stream().noneMatch(row -> row.content().contains("clientIp")));
+        for (String key : List.of("203.0.113", "db8", "192.0.2", "unverified")) {
+            request.setKeyword(key);
+            assertEquals(0, service.query(request).total());
+            assertTrue(service.query(request, true).total() > 0);
+        }
+        for (String key : List.of("晴天", "websocket")) {
+            request.setKeyword(key);
+            assertEquals(1, service.query(request).total());
+        }
     }
 
     @Test
@@ -86,7 +144,9 @@ class LogQueryServiceTest {
         for (String key : List.of("socket", "all")) {
             request.setService(key);
             request.setLevel(null);
-            assertEquals(3, service.query(request).total());
+            assertEquals(4, service.query(request).total());
+            request.setLevel("INFO");
+            assertEquals(1, service.query(request).total());
             request.setLevel("WARN");
             assertEquals(2, service.query(request).total());
         }
@@ -246,6 +306,10 @@ class LogQueryServiceTest {
         assertEquals("INFO", response.records().getFirst().level());
         assertTrue(response.records().getFirst().source().contains("easy-chat-history"));
         assertTrue(response.records().getFirst().content().contains("第二条聊天记录"));
+        jdbcTemplate.update("UPDATE chat_message SET content = ? WHERE message_id = ?", "test 203.0.113.5", "msg-2");
+        request.setKeyword("203.0.113");
+        assertEquals(0, service.query(request).total());
+        assertEquals(1, service.query(request, true).total());
     }
 
     private LogQueryProperties buildProperties(Path musicLog, Path socketLog) {
