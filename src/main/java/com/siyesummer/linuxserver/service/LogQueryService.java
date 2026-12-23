@@ -5,7 +5,6 @@ import com.siyesummer.linuxserver.config.LogQueryProperties;
 import com.siyesummer.linuxserver.dto.LogLineDto;
 import com.siyesummer.linuxserver.dto.LogQueryRequest;
 import com.siyesummer.linuxserver.dto.LogQueryResponse;
-import org.apache.commons.io.input.ReversedLinesFileReader;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -43,6 +42,12 @@ public class LogQueryService {
             "(\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d{3})?|\\d{2}:\\d{2}:\\d{2})");
     private static final Pattern LEVEL_PATTERN = Pattern.compile("\\b(TRACE|DEBUG|INFO|WARN|ERROR|FATAL)\\b",
             Pattern.CASE_INSENSITIVE);
+
+    // Only old, unmarked music-api INFO lines match. New public GET / records
+    // include metadata, while successful internal probes are no longer logged.
+    private static final Pattern LEGACY_MUSIC_PROBE = Pattern.compile(
+            "\\[\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}\\] "
+                    + "\\[INFO\\] \\[music-api\\] \\[http\\] GET / 200 \\d+ms");
 
     private final LogQueryProperties properties;
     private final JdbcTemplate jdbcTemplate;
@@ -209,20 +214,17 @@ public class LogQueryService {
         String normalizedLevel = StringUtils.hasText(level) ? level.trim().toUpperCase(Locale.ROOT) : null;
 
         List<MatchedLogLine> matchedLines = new ArrayList<>();
-        long fileLineNo = countLines(path);
+        boolean filterProbes = "music-api".equals(target.serviceKey());
         long sequenceSeed = System.nanoTime();
 
-        try (ReversedLinesFileReader reader = ReversedLinesFileReader.builder()
-                .setPath(path)
-                .setCharset(StandardCharsets.UTF_8)
-                .get()) {
+        // One forward scan keeps physical line numbers without a second pass
+        // over the historical log. Skip probes before parsing and sorting.
+        try (var reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             String line;
-            int scanned = 0;
+            long currentLineNo = 0;
             while ((line = reader.readLine()) != null) {
-                long currentLineNo = Math.max(fileLineNo - scanned, 1);
-                scanned++;
-
-                if (!StringUtils.hasText(line)) {
+                currentLineNo++;
+                if (!StringUtils.hasText(line) || (filterProbes && LEGACY_MUSIC_PROBE.matcher(line).matches())) {
                     continue;
                 }
 
@@ -235,7 +237,7 @@ public class LogQueryService {
                 }
 
                 matchedLines.add(new MatchedLogLine(
-                        sequenceSeed + scanned,
+                        sequenceSeed - currentLineNo,
                         currentLineNo,
                         target.displayName(),
                         path.getFileName().toString(),
@@ -249,16 +251,6 @@ public class LogQueryService {
         }
 
         return matchedLines;
-    }
-
-    private long countLines(Path path) {
-        try {
-            try (var stream = Files.lines(path, StandardCharsets.UTF_8)) {
-                return stream.count();
-            }
-        } catch (IOException exception) {
-            return 0;
-        }
     }
 
     private String detectLevel(String line) {

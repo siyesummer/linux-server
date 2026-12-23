@@ -29,6 +29,48 @@ class LogQueryServiceTest {
     Path tempDir;
 
     @Test
+    void shouldExcludeLegacyMusicProbesBeforeCountingFilteringAndPaging() throws IOException {
+        Path musicLog = tempDir.resolve("music-api.log");
+        Path socketLog = tempDir.resolve("socket.log");
+        String probe = "[2026-12-23 17:30:49.199] [INFO] [music-api] [http] GET / 200 1ms";
+        String publicVisit = probe + " {\"healthCheck\":false}";
+        Files.writeString(musicLog, String.join("\n",
+                probe,
+                "[2026-12-23 17:30:50.000] [INFO] [music-api] [http] GET / 503 1ms",
+                probe.replace("1ms", "100ms"),
+                publicVisit,
+                "[2026-12-23 17:30:51.000] [INFO] [music-api] [http] GET /?id=1 200 1ms",
+                "[2026-12-23 17:30:52.000] [INFO] [music-api] [http] POST / 200 1ms",
+                "[2026-12-23 17:30:53.000] [INFO] [music-api] [http] GET /search 200 1ms",
+                probe.replace("[INFO]", "[WARN]")));
+        Files.writeString(socketLog, probe);
+
+        LogQueryService service = new LogQueryService(buildProperties(musicLog, socketLog));
+        LogQueryRequest request = new LogQueryRequest();
+        request.setService("music-api");
+        request.setPageSize(2);
+        request.setPage(2);
+        LogQueryResponse page = service.query(request);
+        assertEquals(6, page.total());
+        assertTrue(page.truncated());
+        assertEquals(5, page.records().getFirst().lineNo());
+        assertEquals(2, page.records().getLast().lineNo());
+
+        request.setPage(1);
+        request.setKeyword("GET / 200");
+        request.setLevel("INFO");
+        LogQueryResponse filtered = service.query(request);
+        assertEquals(1, filtered.total());
+        assertFalse(filtered.truncated());
+        assertEquals(publicVisit, filtered.records().getFirst().content());
+
+        request.setService("all");
+        LogQueryResponse all = service.query(request);
+        assertEquals(2, all.total());
+        assertTrue(all.records().stream().anyMatch(record -> record.source().startsWith("socket /")));
+    }
+
+    @Test
     void shouldFilterByServiceLevelAndKeyword() throws IOException {
         Path musicLog = tempDir.resolve("music-api.log");
         Path socketLog = tempDir.resolve("socket.log");
