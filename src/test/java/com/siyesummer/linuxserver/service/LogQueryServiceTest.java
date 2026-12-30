@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,7 +56,7 @@ class LogQueryServiceTest {
         LogQueryRequest request = new LogQueryRequest();
         request.setService("music-api");
         LogQueryResponse response = service.query(request);
-        assertEquals(9, response.total());
+        assertEquals(8, response.total());
         assertTrue(response.records().stream().anyMatch(record -> record.content().contains("/config.json 200")));
         assertTrue(response.records().stream().noneMatch(record -> record.content().contains("privateValue")));
         assertTrue(response.records().stream().anyMatch(record -> record.content().contains("/search?[redacted] 200 42ms")));
@@ -64,6 +65,67 @@ class LogQueryServiceTest {
         assertEquals(0, service.query(request).total());
         request.setKeyword("bootstrap");
         assertEquals(1, service.query(request).total());
+    }
+
+    @Test
+    void shouldHideMusicProbeMissesBeforeSearchAndPaginationForBothViews() throws IOException {
+        Path music = tempDir.resolve("music-api.log");
+        Path socket = tempDir.resolve("socket.log");
+        String http = "[2026-11-19 10:36:50.614] [INFO] [music-api] [http] ";
+        var lines = new ArrayList<String>();
+        lines.add(http + "GET /search?keywords=test.php 404 1ms");
+        for (String path : List.of("/config.php.save", "/src/.env", "/portal/.env", "/.env.dev",
+                "/.aws/credentials", "/test/.env", "/.env.development", "/env", "/config.php.bak", "/test.php",
+                "/deep/app/%2EENV.local?x=1", "/app_dev.php/_profiler/phpinfo", "/backup/.git/config",
+                "/audio_match_demo/this.program", "/graphql", "/settings", "/api/v1/settings/public",
+                "/swagger/v1/swagger.json", "/v3/api-docs/swagger-config", "/assets/config.json",
+                "/sw.js", "/favicon.png", "/backup.sql", "/server.js", "/search-other", "/unknown",
+                "/user/.env", "/user/%2EENV.dev", "/song/config.php.bak", "/user/.git/config")) {
+            lines.add(http + "GET " + path + " 404 0ms");
+        }
+        lines.add(http + "HEAD /nested/.ENV.production 404 1ms {\"via\":\"edge\"}");
+        lines.add(http.replace("50.614", "51.000") + "GET /song/detail 404 3ms");
+        Files.write(music, lines);
+        Files.writeString(socket, http + "GET /src/.env 404 1ms");
+
+        var service = new LogQueryService(buildProperties(music, socket));
+        var request = new LogQueryRequest();
+        request.setPageSize(1);
+        for (boolean admin : List.of(false, true)) {
+            request.setService("music-api");
+            request.setKeyword(null);
+            request.setPage(1);
+            var first = service.query(request, admin);
+            assertEquals(2, first.total());
+            assertEquals(lines.size(), first.records().getFirst().lineNo());
+            request.setPage(2);
+            var second = service.query(request, admin);
+            assertEquals(1, second.records().getFirst().lineNo());
+            assertTrue(second.records().getFirst().content().contains("test.php"));
+            request.setPage(1);
+            request.setService("all");
+            request.setKeyword("/src/.env");
+            var matches = service.query(request, admin);
+            assertEquals(1, matches.total());
+            assertTrue(matches.records().getFirst().source().startsWith("socket /"));
+        }
+        assertEquals(lines, Files.readAllLines(music));
+    }
+
+    @Test
+    void shouldKeepUnexpectedProbeResponsesAndDiagnosticEvents() {
+        String http = "[2026-11-19 10:36:50.614] [INFO] [music-api] [http] ";
+        for (String message : List.of("GET /src/.env 200", "GET /config.php.save 500", "HEAD /env 403",
+                "GET /search 404", "GET / 404", "GET /song/new 404", "GET /daily_signin 404", "HEAD /setting 404",
+                "GET /personal_fm 404", "GET /fm_trash 404", "GET /digitalAlbum/ordering 404", "GET /%73earch 404",
+                "GET /user/playlist 404", "GET /register 404", "GET /bad%zz 404", "POST /env 404")) {
+            String line = http + message + " 1ms";
+            assertEquals(line, LogDisplayPolicy.visibleLine("music-api", line));
+        }
+        for (String level : List.of("WARN", "ERROR")) {
+            String line = http.replace("INFO", level) + "GET /test.php 404 1ms";
+            assertEquals(line, LogDisplayPolicy.visibleLine("music-api", line));
+        }
     }
 
     @Test

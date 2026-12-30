@@ -2,10 +2,12 @@ package com.siyesummer.linuxserver.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.web.util.UriUtils;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -23,15 +25,23 @@ final class LogDisplayPolicy {
             + "\\[(INFO|WARN|ERROR)\\] \\[socket\\] \\[(\\w+)\\] ");
     private static final Pattern NORMAL_CLOSE = Pattern.compile(
             "socket disconnected \\{(?:\"socketId\":\"[^\"]*\",)?\"reason\":\"(?:transport close|client namespace disconnect)\"}");
-    // Keep these 404s on disk for operators, but omit them from the viewer.
-    private static final Set<String> CONFIG_PROBES = Set.of(
-            "/.env", "/.env.local", "/.env.production", "/.git/config", "/docker-compose.yml", "/application.yml",
-            "/appsettings.json", "/config.json", "/config.js", "/env.js", "/env-config.js", "/runtime-config.js",
-            "/firebase-config.json", "/openapi.json", "/swagger.json", "/.well-known/openid-configuration",
-            "/.vite/manifest.json", "/manifest.json", "/asset-manifest.json", "/web.config", "/wp-config.php.backup");
+    // First segments of music-api's module routes (including server.js special routes).
+    // New endpoints under an existing group keep their 404s automatically.
+    private static final Set<String> MUSIC_ROUTE_GROUPS = Set.of(
+            "activate", "aidj", "album", "artist", "artists", "audio", "avatar", "banner", "batch",
+            "calendar", "captcha", "cellphone", "check", "cloud", "cloudsearch", "comment", "countries",
+            "creator", "daily_signin", "digitalalbum", "dj", "event", "fanscenter", "fm_trash", "follow",
+            "get", "history", "homepage", "hot", "hug", "inner", "like", "likelist", "listentogether",
+            "login", "logout", "lyric", "mlog", "msg", "music", "musician", "mv", "nickname", "personal_fm",
+            "personalized", "pl", "playlist", "playmode", "program", "rebind", "recommend", "record",
+            "register", "related", "resource", "scrobble", "search", "send", "setting", "share", "sheet",
+            "sign", "signin", "simi", "song", "starpick", "style", "summary", "threshold", "top", "topic",
+            "toplist", "ugc", "user", "verify", "video", "vip", "voice", "voicelist", "weblog", "yunbei");
+    // A probe such as /user/.env can share its first segment with a music route.
+    private static final Pattern PROBE_SEGMENT = Pattern.compile(
+            "/(?:\\.env(?:[._-][^/]*)?|\\.git/config|\\.aws/credentials|[^/]+\\.php(?:[.~_-][^/]*)?)(?:/|$)");
     private static final Set<String> ROUTINE_SOCKET_EVENTS = Set.of("linkStart", "clientMsg");
     private static final Set<String> OPTIONAL = Set.of("/robots.txt", "/favicon.ico", "/sitemap.xml");
-    private static final Set<String> MAPS = Set.of("/audio_match_demo/afp.js.map", "/audio_match_demo/rec.js.map");
     private static final Set<String> DEMOS = Set.of("/qrlogin.html", "/qrlogin-nocookie.html",
             "/audio_match_demo/", "/audio_match_demo/index.html", "/audio_match_demo/afp.js",
             "/audio_match_demo/afp.wasm", "/audio_match_demo/rec.js");
@@ -109,12 +119,26 @@ final class LogDisplayPolicy {
         return params.isEmpty() ? "" : " " + JSON.createObjectNode().set("params", params);
     }
 
+    private static boolean isNonMusicPath(String path) {
+        // Older Express logs can show "/" for a real business call.
+        if (!path.startsWith("/") || path.equals("/")) return false;
+        try {
+            String decoded = UriUtils.decode(path, StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
+            int end = decoded.indexOf('/', 1);
+            String group = decoded.substring(1, end < 0 ? decoded.length() : end);
+            return !MUSIC_ROUTE_GROUPS.contains(group) || PROBE_SEGMENT.matcher(decoded).find();
+        } catch (IllegalArgumentException ignored) {
+            // Keep ambiguous paths for diagnosis without breaking the query.
+            return false;
+        }
+    }
+
     private static boolean routineRequest(String method, String path, int status) {
         boolean success = status >= 200 && status < 300;
         if ("OPTIONS".equals(method)) return success;
         if (!"GET".equals(method) && !"HEAD".equals(method)) return false;
         if (status == 404) {
-            return OPTIONAL.contains(path) || MAPS.contains(path) || CONFIG_PROBES.contains(path);
+            return isNonMusicPath(path);
         }
         return (success || status == 304) && (OPTIONAL.contains(path) || DEMOS.contains(path));
     }
